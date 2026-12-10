@@ -105,23 +105,16 @@ jobs:
           printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - name: Build, push and sign pinned OCI images
+      - name: Build, push and sign pinned plugin OCI image
         run: |
           set -euo pipefail
           repository="${GITHUB_REPOSITORY,,}"
           plugin_image="ghcr.io/${repository}:${GITHUB_REF_NAME}"
-          openbao_image="ghcr.io/${repository}-openbao:2.7.3-${GITHUB_REF_NAME}"
           docker buildx create --name yandex-kms-builder --use
           docker buildx build --platform linux/amd64 --file Dockerfile.plugin --tag "$plugin_image" --push --provenance=mode=max --metadata-file .build/plugin-metadata.json .
-          docker buildx build --platform linux/amd64 --file Dockerfile.openbao --tag "$openbao_image" --push --provenance=mode=max --metadata-file .build/openbao-metadata.json .
           plugin_digest=$(python3 -c 'import json; print(json.load(open(".build/plugin-metadata.json"))["containerimage.digest"])')
-          openbao_digest=$(python3 -c 'import json; print(json.load(open(".build/openbao-metadata.json"))["containerimage.digest"])')
           cosign sign --yes "${plugin_image}@${plugin_digest}"
-          cosign sign --yes "${openbao_image}@${openbao_digest}"
-          {
-            printf 'plugin=%s@%s\n' "$plugin_image" "$plugin_digest"
-            printf 'openbao=%s@%s\n' "$openbao_image" "$openbao_digest"
-          } > dist/IMAGE_DIGESTS.txt
+          printf 'plugin=%s@%s\n' "$plugin_image" "$plugin_digest" > dist/IMAGE_DIGESTS.txt
           cat dist/IMAGE_DIGESTS.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Create GitHub Release
         env:

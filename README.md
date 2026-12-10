@@ -48,35 +48,23 @@ Push ветки сам по себе ничего не публикует. По�
 
 - создаёт версионированный linux/amd64 binary, `SHA256SUMS`, binary SBOM и GitHub build provenance;
 - публикует GitHub Release с `IMAGE_DIGESTS.txt`;
-- собирает plugin OCI image с binary в `/` и `ENTRYPOINT`, а также производный OpenBao `2.7.3` image с binary в `/usr/local/bin`;
+- собирает единственный plugin OCI image с binary в `/` и `ENTRYPOINT`, без производного OpenBao image;
 - использует GHCR и `GITHUB_TOKEN`, добавляет BuildKit provenance и keyless cosign signatures;
 - не создаёт `latest` и не требует Yandex credentials.
 
-Планируемые image names:
-
-- `ghcr.io/zaryanezrya/openbao-yandex-kms:vX.Y.Z` — external plugin artifact;
-- `ghcr.io/zaryanezrya/openbao-yandex-kms-openbao:2.7.3-vX.Y.Z` — OpenBao с установленным plugin.
-
-После release hive должен использовать значение из `IMAGE_DIGESTS.txt`, а не только tag:
-
-```hcl
-plugin "kms" "yandexkms" {
-  image = "ghcr.io/zaryanezrya/openbao-yandex-kms:vX.Y.Z@sha256:REPLACE_WITH_PLUGIN_DIGEST"
-}
-```
-
-При использовании производного OpenBao image его digest также закрепляется в hive. Проверка cosign/provenance и SHA-256 остаётся частью staging gates. В этом репозитории подготовлен workflow, но release и images ещё не опубликованы.
+Единственный планируемый image: `ghcr.io/zaryanezrya/openbao-yandex-kms:vX.Y.Z`. После release hive использует значение `plugin=` из `IMAGE_DIGESTS.txt`, а не только tag. Проверка cosign/provenance и SHA-256 остаётся частью staging gates. В этом репозитории подготовлен workflow, но release и image ещё не опубликованы.
 
 ## OpenBao staging config example
 
-Сначала установите binary в `plugin_directory`, вычислите SHA-256 и подставьте его в конфигурацию. Не применяйте этот пример к текущему hive static seal.
+Используется штатный OCI auto-download OpenBao `2.7.3`, без производного image и ручного копирования binary. Подставьте digest из release `IMAGE_DIGESTS.txt` и SHA-256 binary из `SHA256SUMS`. Не применяйте этот пример к текущему hive static seal.
 
 ```hcl
 plugin_directory = "/opt/openbao/plugins"
+plugin_auto_download = true
+plugin_download_behavior = "fail"
 
 plugin "kms" "yandexkms" {
-  command   = "openbao-plugin-kms-yandex"
-  version   = "v0.1.0"
+  image     = "ghcr.io/zaryanezrya/openbao-yandex-kms:vX.Y.Z@sha256:REPLACE_WITH_PLUGIN_DIGEST"
   sha256sum = "REPLACE_WITH_BINARY_SHA256"
 }
 
@@ -87,11 +75,16 @@ seal "yandexkms" {
 }
 ```
 
+- `plugin_auto_download = true` разрешает скачивание при startup/SIGHUP; KMS plugins не регистрируются через API в sealed state.
+- `plugin_download_behavior = "fail"` делает ошибку скачивания fail-closed и останавливает startup.
+- `image` закреплён одновременно по version tag и immutable OCI digest.
+- `sha256sum` — SHA-256 **binary**, не OCI image digest. OpenBao повторно проверяет binary на диске перед запуском; эта проверка не устраняет TOCTOU полностью.
+- `plugin_directory` должен быть доступен OpenBao для сохранения verified binary.
+- GHCR registry нужен при первом старте и обновлении, если binary отсутствует в локальном cache. Недоступность registry при таком startup является ошибкой.
+- Yandex KMS остаётся отдельной runtime dependency: доступность GHCR не заменяет credentials, сеть и доступность KMS.
 - `key_id` обязателен.
 - `authorized_key_path` обязателен и должен быть абсолютным. Файл должен быть доступен только OpenBao administrator/root, рекомендуемый mode `0600`.
 - `endpoint` optional, формат `host:port` без URL scheme. По умолчанию SDK использует Yandex Cloud API endpoint.
-- `sha256sum` в `plugin` — SHA-256 **binary**, не OCI image digest. OpenBao проверяет его перед запуском; это не устраняет TOCTOU полностью.
-- Binary и authorized key должны быть установлены до запуска OpenBao. KMS plugin нельзя зарегистрировать позже через API в sealed state.
 
 Framework references: [OpenBao declarative plugins](https://github.com/openbao/openbao/blob/v2.7.3/website/content/docs/configuration/plugins.mdx), [OpenBao AWS KMS entrypoint](https://github.com/openbao/openbao-plugins/tree/main/kms/aws), [Yandex Go SDK](https://github.com/yandex-cloud/go-sdk).
 
