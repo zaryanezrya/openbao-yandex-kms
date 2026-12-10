@@ -1,5 +1,7 @@
 # OpenBao Yandex Cloud KMS plugin
 
+[![MIT License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 Минимальная независимая реализация external KMS wrapper для OpenBao `2.7.3`. Это не production release и не изменение текущего OpenBao static seal в hive. Код не использует `yandex-cloud/vault-kms-wrapper`.
 
 ## Реализовано
@@ -36,6 +38,33 @@ sha256sum bin/openbao-plugin-kms-yandex
 
 Используйте Go `1.27.5`. `go.sum` обязателен. Для воспроизводимого результата повторите build с той же ОС, архитектурой и toolchain; не коммитьте `bin/`.
 
+## CI и release flow
+
+Workflow `.github/workflows/ci.yml` на каждом push/PR выполняет module verification, vet, tests, pinned `govulncheck`, source SBOM, проверку tracked artifacts и два одинаковых static build. Облачные credentials не нужны. `govulncheck` закреплён на upstream commit `ef4cb2f7cae47fe3e21fc596455f694951867b29`: release `v1.1.4` несовместим с Go `1.27.5`, а выбранный commit использует совместимый `x/tools`.
+
+Push ветки сам по себе ничего не публикует. После semver tag `vX.Y.Z` сначала проходит тот же `verify`, затем `release`:
+
+- создаёт версионированный linux/amd64 binary, `SHA256SUMS`, binary SBOM и GitHub build provenance;
+- публикует GitHub Release с `IMAGE_DIGESTS.txt`;
+- собирает plugin OCI image с binary в `/` и `ENTRYPOINT`, а также производный OpenBao `2.7.3` image с binary в `/usr/local/bin`;
+- использует GHCR и `GITHUB_TOKEN`, добавляет BuildKit provenance и keyless cosign signatures;
+- не создаёт `latest` и не требует Yandex credentials.
+
+Планируемые image names:
+
+- `ghcr.io/zaryanezrya/openbao-yandex-kms:vX.Y.Z` — external plugin artifact;
+- `ghcr.io/zaryanezrya/openbao-yandex-kms-openbao:2.7.3-vX.Y.Z` — OpenBao с установленным plugin.
+
+После release hive должен использовать значение из `IMAGE_DIGESTS.txt`, а не только tag:
+
+```hcl
+plugin "kms" "yandexkms" {
+  image = "ghcr.io/zaryanezrya/openbao-yandex-kms:vX.Y.Z@sha256:REPLACE_WITH_PLUGIN_DIGEST"
+}
+```
+
+При использовании производного OpenBao image его digest также закрепляется в hive. Проверка cosign/provenance и SHA-256 остаётся частью staging gates. В этом репозитории подготовлен workflow, но release и images ещё не опубликованы.
+
 ## OpenBao staging config example
 
 Сначала установите binary в `plugin_directory`, вычислите SHA-256 и подставьте его в конфигурацию. Не применяйте этот пример к текущему hive static seal.
@@ -70,12 +99,16 @@ Framework references: [OpenBao declarative plugins](https://github.com/openbao/o
 
 Plugin не создаёт KMS keys, service accounts, authorized keys и не изменяет IAM. Сейчас поддерживается только service account authorized key file; metadata service, OAuth и статический IAM token не используются.
 
+## License
+
+Исходники распространяются по [MIT License](LICENSE). Copyright: `2026 ivan@sha.run`.
+
 ## Ограничения
 
 - Поддерживаются только Yandex symmetric KMS encrypt/decrypt; нет asymmetric keys, key management, HA или дополнительных seal features.
 - Плагин не выполнял live Yandex или OpenBao seal/unseal. Нет production readiness claim.
-- Нет собственных retry/backoff, метрик, tracing, credential rotation или OCI packaging. SDK отвечает за IAM token exchange.
-- Нет LICENSE: перед публикацией владелец должен явно выбрать лицензию. Не публиковать plugin до этого решения.
+- Нет собственных retry/backoff, метрик, tracing или credential rotation. SDK отвечает за IAM token exchange.
+- OCI packaging и release automation подготовлены, но не выполнялись на GitHub и не проверены live.
 
 ## Live staging gates
 
