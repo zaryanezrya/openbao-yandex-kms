@@ -11,6 +11,8 @@
 - Yandex symmetric KMS encrypt/decrypt с `key_id` и AAD.
 - Service account authorized key JSON через официальный Yandex SDK; endpoint SDK является optional.
 - Десятисекундные client/operation timeouts и ошибки с operation context.
+- Максимум три попытки с bounded exponential backoff только для временных gRPC errors; permanent KMS errors не скрываются.
+- Authorized key перечитывается при каждом IAM token exchange, поэтому обновление файла подхватывается при следующем refresh без рестарта plugin.
 - Нет вывода authorized key, private key, IAM token или plaintext в логи.
 - Mock unit tests и отдельный gRPC plugin handshake через официальный `plugintest`.
 
@@ -107,7 +109,7 @@ Plugin не создаёт KMS keys, service accounts, authorized keys и не �
 
 - Поддерживаются только Yandex symmetric KMS encrypt/decrypt; нет asymmetric keys, key management, HA или дополнительных seal features.
 - Плагин не выполнял live Yandex или OpenBao seal/unseal. Нет production readiness claim.
-- Нет собственных retry/backoff, метрик, tracing или credential rotation. SDK отвечает за IAM token exchange.
+- Нет собственных метрик или tracing. SDK отвечает за IAM token exchange и caching; замена authorized key применяется при следующем token refresh, а не при каждом KMS request.
 - OCI packaging и release automation подготовлены, но не выполнялись на GitHub и не проверены live.
 
 ## Live staging gates

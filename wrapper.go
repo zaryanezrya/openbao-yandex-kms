@@ -103,10 +103,15 @@ func (w *Wrapper) Encrypt(ctx context.Context, plaintext []byte, options ...wrap
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
-	response, err := w.client.Encrypt(requestCtx, &kmscrypto.SymmetricEncryptRequest{
-		KeyId:      keyID,
-		Plaintext:  plaintext,
-		AadContext: opts.WithAad,
+	var response *kmscrypto.SymmetricEncryptResponse
+	err = retryOperation(requestCtx, func() error {
+		var err error
+		response, err = w.client.Encrypt(requestCtx, &kmscrypto.SymmetricEncryptRequest{
+			KeyId:      keyID,
+			Plaintext:  plaintext,
+			AadContext: opts.WithAad,
+		})
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("Yandex KMS encrypt: %w", err)
@@ -144,10 +149,15 @@ func (w *Wrapper) Decrypt(ctx context.Context, ciphertext *wrapping.BlobInfo, op
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
-	response, err := w.client.Decrypt(requestCtx, &kmscrypto.SymmetricDecryptRequest{
-		KeyId:      keyID,
-		Ciphertext: ciphertext.Ciphertext,
-		AadContext: opts.WithAad,
+	var response *kmscrypto.SymmetricDecryptResponse
+	err = retryOperation(requestCtx, func() error {
+		var err error
+		response, err = w.client.Decrypt(requestCtx, &kmscrypto.SymmetricDecryptRequest{
+			KeyId:      keyID,
+			Ciphertext: ciphertext.Ciphertext,
+			AadContext: opts.WithAad,
+		})
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("Yandex KMS decrypt: %w", err)
